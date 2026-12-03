@@ -61,7 +61,12 @@ public sealed partial class MainWindow : Window
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico"));
         SystemBackdrop = new MicaBackdrop();
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(1360, 880));
+        RestoreWindowPlacement();
+        AppWindow.Changed += (_, e) =>
+        {
+            if (e.DidPositionChange || e.DidSizeChange || e.DidPresenterChange) RememberNormalBounds();
+        };
+        AppWindow.Closing += (_, _) => SaveWindowPlacement();
 
         Scroller.ViewChanged += (_, _) => { UpdateRealized(); UpdateSticky(); };
         Scroller.SizeChanged += (_, _) => Relayout();
@@ -78,6 +83,66 @@ public sealed partial class MainWindow : Window
         VisibilityChanged += OnVisibilityChanged;
 
         InitViewer();
+    }
+
+    // ---------- Window position (remembered between launches) ----------
+
+    private Windows.Graphics.RectInt32? _normalBounds;
+
+    private OverlappedPresenter? Presenter => AppWindow.Presenter as OverlappedPresenter;
+
+    private void RestoreWindowPlacement()
+    {
+        var saved = _settings.Window;
+        if (saved != null && saved.Width >= 400 && saved.Height >= 300)
+        {
+            var rect = new Windows.Graphics.RectInt32(saved.X, saved.Y, saved.Width, saved.Height);
+            // Only restore if the title bar area is still on a connected monitor
+            // (the sub monitor might be unplugged now).
+            var titleArea = new Windows.Graphics.RectInt32(saved.X + 40, saved.Y, Math.Max(1, saved.Width - 80), 40);
+            if (DisplayArea.GetFromRect(titleArea, DisplayAreaFallback.None) != null)
+            {
+                AppWindow.MoveAndResize(rect);
+                _normalBounds = rect;
+                if (saved.Maximized) Presenter?.Maximize();
+                return;
+            }
+        }
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(1360, 880));
+        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary);
+        AppWindow.Move(new Windows.Graphics.PointInt32(
+            area.WorkArea.X + (area.WorkArea.Width - 1360) / 2,
+            area.WorkArea.Y + (area.WorkArea.Height - 880) / 2));
+    }
+
+    // Keep the size/position the window had when it was last neither maximized nor minimized,
+    // so a maximized window comes back maximized on the same monitor and un-maximizes to the right place.
+    private void RememberNormalBounds()
+    {
+        if (Presenter?.State == OverlappedPresenterState.Restored)
+            _normalBounds = new Windows.Graphics.RectInt32(AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height);
+    }
+
+    private void SaveWindowPlacement()
+    {
+        RememberNormalBounds();
+        var state = Presenter?.State;
+        var b = _normalBounds ?? new Windows.Graphics.RectInt32(AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height);
+        bool maximized = state == OverlappedPresenterState.Maximized;
+        if (maximized)
+        {
+            // Make sure the restored rect is on the monitor the window is maximized on.
+            var here = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest);
+            var there = DisplayArea.GetFromRect(b, DisplayAreaFallback.Nearest);
+            if (here.DisplayId.Value != there.DisplayId.Value)
+            {
+                int w = Math.Min(b.Width, here.WorkArea.Width), h = Math.Min(b.Height, here.WorkArea.Height);
+                b = new Windows.Graphics.RectInt32(here.WorkArea.X + (here.WorkArea.Width - w) / 2,
+                    here.WorkArea.Y + (here.WorkArea.Height - h) / 2, w, h);
+            }
+        }
+        _settings.Window = new AppSettings.WindowPlacement { X = b.X, Y = b.Y, Width = b.Width, Height = b.Height, Maximized = maximized };
+        _settings.Save();
     }
 
     // ---------- Loading ----------

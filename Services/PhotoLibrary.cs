@@ -28,6 +28,18 @@ public sealed class AppSettings
     /// <summary>今表示しているフォルダー。空なら全部。</summary>
     public string SelectedFolder { get; set; } = "";
 
+    /// <summary>前回閉じたときのウィンドウ位置（画面のピクセル座標）。null なら未保存。</summary>
+    public WindowPlacement? Window { get; set; }
+
+    public sealed class WindowPlacement
+    {
+        public int X { get; set; }
+        public int Y { get; set; }
+        public int Width { get; set; }
+        public int Height { get; set; }
+        public bool Maximized { get; set; }
+    }
+
     public static string DataDir { get; } =
         System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Snapshelf");
 
