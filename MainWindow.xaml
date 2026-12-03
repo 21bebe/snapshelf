@@ -1,0 +1,172 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="Snapshelf.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Grid x:Name="Root">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="48" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Title bar -->
+        <Grid x:Name="AppTitleBar" Grid.Row="0" Background="Transparent">
+            <StackPanel Margin="18,0,0,0" VerticalAlignment="Center" Orientation="Horizontal" Spacing="10">
+                <Image Width="18" Height="18" Source="ms-appx:///Assets/AppIcon.png" />
+                <TextBlock VerticalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}" Text="Snapshelf" />
+            </StackPanel>
+        </Grid>
+
+        <!-- Page header -->
+        <Grid Grid.Row="1" Padding="28,4,28,12">
+            <StackPanel Spacing="2">
+                <TextBlock FontSize="30" FontWeight="SemiBold" Text="写真" />
+                <TextBlock x:Name="CountText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+            <StackPanel HorizontalAlignment="Right" VerticalAlignment="Center" Orientation="Horizontal" Spacing="10">
+                <DropDownButton Padding="12,7" CornerRadius="8" ToolTipService.ToolTip="並べ方">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="14" Glyph="&#xE8CB;" />
+                        <TextBlock x:Name="SortText" />
+                    </StackPanel>
+                    <DropDownButton.Flyout>
+                        <MenuFlyout x:Name="SortMenu" Placement="BottomEdgeAlignedRight">
+                            <RadioMenuFlyoutItem Click="Sort_Click" GroupName="sort" Tag="0" Text="日付ごと・新しい順" />
+                            <RadioMenuFlyoutItem Click="Sort_Click" GroupName="sort" Tag="1" Text="日付ごと・古い順" />
+                            <MenuFlyoutSeparator />
+                            <RadioMenuFlyoutItem Click="Sort_Click" GroupName="sort" Tag="2" Text="まとめない・新しい順" />
+                            <RadioMenuFlyoutItem Click="Sort_Click" GroupName="sort" Tag="3" Text="まとめない・古い順" />
+                            <RadioMenuFlyoutItem Click="Sort_Click" GroupName="sort" Tag="4" Text="名前順" />
+                        </MenuFlyout>
+                    </DropDownButton.Flyout>
+                </DropDownButton>
+                <Button Width="38" Height="34" Padding="0" CornerRadius="8" ToolTipService.ToolTip="テーマ">
+                    <FontIcon FontSize="15" Glyph="&#xE793;" />
+                    <Button.Flyout>
+                        <MenuFlyout x:Name="ThemeMenu" Placement="BottomEdgeAlignedRight">
+                            <RadioMenuFlyoutItem Click="Theme_Click" GroupName="theme" Tag="2" Text="ダーク" />
+                            <RadioMenuFlyoutItem Click="Theme_Click" GroupName="theme" Tag="1" Text="ライト" />
+                            <RadioMenuFlyoutItem Click="Theme_Click" GroupName="theme" Tag="0" Text="Windows に合わせる" />
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
+                <Border Padding="3" Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
+                    <StackPanel Orientation="Horizontal" Spacing="2">
+                        <ToggleButton x:Name="SizeS" MinWidth="40" Padding="10,4" Background="Transparent" BorderThickness="0"
+                                      Click="Size_Click" Content="小" CornerRadius="5" Tag="0" ToolTipService.ToolTip="小さく表示" />
+                        <ToggleButton x:Name="SizeM" MinWidth="40" Padding="10,4" Background="Transparent" BorderThickness="0"
+                                      Click="Size_Click" Content="中" CornerRadius="5" Tag="1" ToolTipService.ToolTip="ふつう" />
+                        <ToggleButton x:Name="SizeL" MinWidth="40" Padding="10,4" Background="Transparent" BorderThickness="0"
+                                      Click="Size_Click" Content="大" CornerRadius="5" Tag="2" ToolTipService.ToolTip="大きく表示" />
+                    </StackPanel>
+                </Border>
+                <Button Padding="14,7" CornerRadius="8">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="14" Glyph="&#xE8B7;" />
+                        <TextBlock Text="フォルダー" />
+                    </StackPanel>
+                    <Button.Flyout>
+                        <Flyout x:Name="FolderFlyout" Opening="FolderFlyout_Opening" Placement="BottomEdgeAlignedRight">
+                            <StackPanel Width="420" Spacing="12">
+                                <TextBlock FontSize="16" FontWeight="SemiBold" Text="表示するフォルダー" />
+                                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="サブフォルダーの中の写真も表示されます。" TextWrapping="Wrap" />
+                                <StackPanel x:Name="FolderList" Spacing="4" />
+                                <Button HorizontalAlignment="Stretch" Click="AddFolder_Click" Style="{StaticResource AccentButtonStyle}">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon FontSize="14" Glyph="&#xE710;" />
+                                        <TextBlock Text="フォルダーを追加" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </Flyout>
+                    </Button.Flyout>
+                </Button>
+            </StackPanel>
+        </Grid>
+
+        <!-- Gallery -->
+        <ScrollViewer x:Name="Scroller" Grid.Row="2"
+                      HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled"
+                      VerticalScrollBarVisibility="Auto" ZoomMode="Disabled">
+            <Canvas x:Name="Surface" />
+        </ScrollViewer>
+
+        <!-- Date pill that stays at the top while scrolling -->
+        <Border x:Name="StickyHeader" Grid.Row="2" Margin="20,10,0,0" Padding="14,6"
+                HorizontalAlignment="Left" VerticalAlignment="Top"
+                Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                CornerRadius="16" IsHitTestVisible="False" Opacity="0">
+            <TextBlock x:Name="StickyText" FontWeight="SemiBold" />
+        </Border>
+
+        <ProgressRing x:Name="LoadingRing" Grid.Row="2" Width="36" Height="36" IsActive="False" />
+
+        <StackPanel x:Name="EmptyState" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Spacing="10" Visibility="Collapsed">
+            <FontIcon HorizontalAlignment="Center" FontSize="44" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Glyph="&#xEB9F;" />
+            <TextBlock HorizontalAlignment="Center" FontSize="18" FontWeight="SemiBold" Text="写真が見つかりません" />
+            <TextBlock HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="右上の「フォルダー」から、写真のあるフォルダーを追加してください。" />
+        </StackPanel>
+
+        <!-- Single photo viewer -->
+        <Grid x:Name="Viewer" Grid.RowSpan="3" RequestedTheme="Dark" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="48" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Rectangle x:Name="ViewerBg" Grid.RowSpan="2" Fill="#FF0C0C0E" />
+
+            <Grid x:Name="ViewerStage" Grid.Row="1" Background="Transparent">
+                <Canvas x:Name="ViewerCanvas">
+                    <Image x:Name="ViewerImage" Stretch="Uniform">
+                        <Image.RenderTransform>
+                            <CompositeTransform x:Name="ViewerTransform" />
+                        </Image.RenderTransform>
+                    </Image>
+                    <Image x:Name="FlyImage" IsHitTestVisible="False" Stretch="Fill" Visibility="Collapsed">
+                        <Image.RenderTransform>
+                            <CompositeTransform x:Name="FlyTransform" />
+                        </Image.RenderTransform>
+                    </Image>
+                </Canvas>
+            </Grid>
+
+            <Grid x:Name="ViewerChrome" Grid.Row="1">
+                <Grid Height="72" VerticalAlignment="Top" Padding="16,0" IsHitTestVisible="False">
+                    <Grid.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Offset="0" Color="#AA000000" />
+                            <GradientStop Offset="1" Color="#00000000" />
+                        </LinearGradientBrush>
+                    </Grid.Background>
+                </Grid>
+                <StackPanel Margin="16,8,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Orientation="Horizontal" Spacing="12">
+                    <Button Width="40" Height="40" Padding="0" Background="#22FFFFFF" BorderThickness="0"
+                            Click="ViewerBack_Click" CornerRadius="20" ToolTipService.ToolTip="一覧に戻る (Esc)">
+                        <FontIcon FontSize="14" Glyph="&#xE72B;" />
+                    </Button>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="ViewerName" FontWeight="SemiBold" />
+                        <TextBlock x:Name="ViewerInfo" FontSize="12" Foreground="#B0FFFFFF" />
+                    </StackPanel>
+                </StackPanel>
+                <Button x:Name="PrevButton" Width="44" Height="44" Margin="16,0,0,0" Padding="0"
+                        HorizontalAlignment="Left" VerticalAlignment="Center"
+                        Background="#33FFFFFF" BorderThickness="0" Click="Prev_Click" CornerRadius="22"
+                        ToolTipService.ToolTip="前へ (←)">
+                    <FontIcon FontSize="14" Glyph="&#xE76B;" />
+                </Button>
+                <Button x:Name="NextButton" Width="44" Height="44" Margin="0,0,16,0" Padding="0"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        Background="#33FFFFFF" BorderThickness="0" Click="Next_Click" CornerRadius="22"
+                        ToolTipService.ToolTip="次へ (→)">
+                    <FontIcon FontSize="14" Glyph="&#xE76C;" />
+                </Button>
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>
