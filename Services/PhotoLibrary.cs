@@ -25,6 +25,9 @@ public sealed class AppSettings
     /// <summary>0/1 = 日付ごと(新しい順/古い順), 2/3 = まとめない(新しい順/古い順), 4 = 名前順</summary>
     public int Sort { get; set; } = 0;
 
+    /// <summary>今表示しているフォルダー。空なら全部。</summary>
+    public string SelectedFolder { get; set; } = "";
+
     public static string DataDir { get; } =
         System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Snapshelf");
 

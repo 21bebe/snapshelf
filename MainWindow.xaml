@@ -21,8 +21,17 @@
 
         <!-- Page header -->
         <Grid Grid.Row="1" Padding="28,4,28,12">
-            <StackPanel Spacing="2">
-                <TextBlock FontSize="30" FontWeight="SemiBold" Text="写真" />
+            <StackPanel Spacing="0">
+                <Button Margin="-10,0,0,0" Padding="10,0,10,2" Background="Transparent" BorderThickness="0"
+                        CornerRadius="8" ToolTipService.ToolTip="表示するフォルダーを切り替え">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <TextBlock x:Name="TitleText" FontSize="30" FontWeight="SemiBold" Text="写真" />
+                        <FontIcon Margin="0,6,0,0" FontSize="14" Glyph="&#xE70D;" Opacity="0.7" />
+                    </StackPanel>
+                    <Button.Flyout>
+                        <MenuFlyout x:Name="FolderMenu" Placement="BottomEdgeAlignedLeft" />
+                    </Button.Flyout>
+                </Button>
                 <TextBlock x:Name="CountText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </StackPanel>
             <StackPanel HorizontalAlignment="Right" VerticalAlignment="Center" Orientation="Horizontal" Spacing="10">

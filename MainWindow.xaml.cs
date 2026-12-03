@@ -67,6 +67,7 @@ public sealed partial class MainWindow : Window
         Scroller.SizeChanged += (_, _) => Relayout();
         Root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(Root_KeyDown), true);
         Root.ActualThemeChanged += (_, _) => ApplyCaptionColors();
+        FolderMenu.Opening += (_, _) => BuildFolderMenu();
         ApplyTheme();
         UpdateMenus();
         Root.Loaded += async (_, _) =>
@@ -91,11 +92,77 @@ public sealed partial class MainWindow : Window
         if (version != _scanVersion) return;
 
         _scanned = items;
-        _items = PhotoLibrary.Order(items, _settings.Sort);
         LoadingRing.IsActive = false;
-        CountText.Text = items.Count == 0 ? "" : $"{items.Count:N0} 枚";
-        EmptyState.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        // A folder that was removed or is now empty falls back to "all photos".
+        if (_settings.SelectedFolder.Length > 0 && !_scanned.Any(i => InFolder(i, _settings.SelectedFolder)))
+            _settings.SelectedFolder = "";
+        ApplyFolderFilter();
+    }
+
+    // ---------- Folder switching ----------
+
+    private static bool InFolder(PhotoItem item, string folder) =>
+        item.Path.StartsWith(folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+
+    private static string FolderName(string folder) =>
+        Path.GetFileName(folder.TrimEnd('\\')) is { Length: > 0 } n ? n : folder;
+
+    private void ApplyFolderFilter()
+    {
+        string selected = _settings.SelectedFolder;
+        var visible = selected.Length == 0 ? _scanned : _scanned.Where(i => InFolder(i, selected)).ToList();
+        _items = PhotoLibrary.Order(visible, _settings.Sort);
+        TitleText.Text = selected.Length == 0 ? "写真" : FolderName(selected);
+        CountText.Text = _items.Count == 0 ? "" : $"{_items.Count:N0} 枚";
+        EmptyState.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         Relayout(force: true);
+        Scroller.ChangeView(null, 0, null, true);
+    }
+
+    // Rebuilt each time the menu opens. Never rebuild it from an item's Click:
+    // removing the item that is being clicked crashes WinUI.
+    private void BuildFolderMenu()
+    {
+        FolderMenu.Items.Clear();
+        FolderMenu.Items.Add(FolderMenuItem("すべての写真", "", _scanned.Count, ""));
+
+        foreach (var root in _settings.Folders)
+        {
+            var rootItems = _scanned.Where(i => InFolder(i, root)).ToList();
+            FolderMenu.Items.Add(new MenuFlyoutSeparator());
+            FolderMenu.Items.Add(FolderMenuItem(FolderName(root), root, rootItems.Count, ""));
+
+            // Direct subfolders that contain photos (at any depth below them).
+            string prefix = root.TrimEnd('\\') + "\\";
+            var subs = rootItems
+                .Select(i => i.Path[prefix.Length..])
+                .Where(rel => rel.Contains('\\'))
+                .GroupBy(rel => rel[..rel.IndexOf('\\')], StringComparer.OrdinalIgnoreCase)
+                .OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase);
+            foreach (var g in subs)
+                FolderMenu.Items.Add(FolderMenuItem("　" + g.Key, prefix + g.Key, g.Count(), ""));
+        }
+    }
+
+    private RadioMenuFlyoutItem FolderMenuItem(string text, string folder, int count, string glyph)
+    {
+        var item = new RadioMenuFlyoutItem
+        {
+            Text = text,
+            Tag = folder,
+            GroupName = "folder",
+            Icon = new FontIcon { Glyph = glyph },
+            KeyboardAcceleratorTextOverride = $"{count:N0}", // shows the count on the right
+            IsChecked = string.Equals(folder, _settings.SelectedFolder, StringComparison.OrdinalIgnoreCase),
+        };
+        item.Click += (_, _) =>
+        {
+            if (string.Equals(folder, _settings.SelectedFolder, StringComparison.OrdinalIgnoreCase)) return;
+            _settings.SelectedFolder = folder;
+            _settings.Save();
+            ApplyFolderFilter();
+        };
+        return item;
     }
 
     private static string FormatDay(DateTime day)
@@ -378,9 +445,7 @@ public sealed partial class MainWindow : Window
             _settings.Sort = sort;
             _settings.Save();
             UpdateMenus();
-            _items = PhotoLibrary.Order(_scanned, sort);
-            Relayout(force: true);
-            Scroller.ChangeView(null, 0, null, true);
+            ApplyFolderFilter();
         }
     }
 
@@ -487,6 +552,7 @@ public sealed partial class MainWindow : Window
         if (folder == null) return;
         if (_settings.Folders.Any(f => string.Equals(f, folder.Path, StringComparison.OrdinalIgnoreCase))) return;
         _settings.Folders.Add(folder.Path);
+        _settings.SelectedFolder = folder.Path; // show the folder that was just added
         _settings.Save();
         RenderFolderList();
         await ReloadAsync();
