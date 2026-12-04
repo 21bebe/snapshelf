@@ -134,15 +134,21 @@ public sealed partial class MainWindow
             await AnimateBackground(1, 0);
         }
 
+        HideViewerNow();
+    }
+
+    /// <summary>Closes the viewer without animation (also used when the last photo was deleted).</summary>
+    private void HideViewerNow()
+    {
         Viewer.Visibility = Visibility.Collapsed;
         FlyImage.Visibility = Visibility.Collapsed;
         FlyImage.Source = null;
         ViewerImage.Source = null;
         ViewerBg.Opacity = 1;
-        SetDarkCaption(false);
         _viewItem = null;
         _viewerOpen = false;
         _animating = false;
+        SetDarkCaption(false);
     }
 
     private bool IsCellVisible(Cell cell)
@@ -400,14 +406,25 @@ public sealed partial class MainWindow
 
     private void Root_KeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (!_viewerOpen) return;
+        if (!_viewerOpen || _animating) return;
+        bool ctrl = IsDown(VirtualKey.Control), alt = IsDown(VirtualKey.Menu);
         switch (e.Key)
         {
             case VirtualKey.Escape: CloseViewer(); e.Handled = true; break;
             case VirtualKey.Left: Navigate(-1); e.Handled = true; break;
             case VirtualKey.Right: Navigate(1); e.Handled = true; break;
+            case VirtualKey.Delete: _ = DeleteAsync(_viewItem); e.Handled = true; break;
+            case VirtualKey.C when ctrl: CopyImage(_viewItem); e.Handled = true; break;
+            case VirtualKey.Enter when alt: ShowProperties(_viewItem); e.Handled = true; break;
         }
     }
+
+    private static bool IsDown(VirtualKey key) =>
+        Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key)
+            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+
+    private void ViewerCopy_Click(object sender, RoutedEventArgs e) => CopyImage(_viewItem);
+    private void ViewerDelete_Click(object sender, RoutedEventArgs e) => _ = DeleteAsync(_viewItem);
 
     private void ViewerBack_Click(object sender, RoutedEventArgs e) => CloseViewer();
     private void Prev_Click(object sender, RoutedEventArgs e) => Navigate(-1);

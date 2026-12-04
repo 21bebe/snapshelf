@@ -28,6 +28,9 @@ public sealed class AppSettings
     /// <summary>今表示しているフォルダー。空なら全部。</summary>
     public string SelectedFolder { get; set; } = "";
 
+    /// <summary>ごみ箱に移動する前に確認するか</summary>
+    public bool ConfirmDelete { get; set; } = true;
+
     /// <summary>前回閉じたときのウィンドウ位置（画面のピクセル座標）。null なら未保存。</summary>
     public WindowPlacement? Window { get; set; }
 

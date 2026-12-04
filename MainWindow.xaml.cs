@@ -54,6 +54,7 @@ public sealed partial class MainWindow : Window
 
         StickyHeader.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(180) };
         ViewerChrome.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(250) };
+        Toast.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(200) };
 
         Title = "Snapshelf";
         ExtendsContentIntoTitleBar = true;
@@ -83,6 +84,7 @@ public sealed partial class MainWindow : Window
         VisibilityChanged += OnVisibilityChanged;
 
         InitViewer();
+        InitViewerMenu();
     }
 
     // ---------- Window position (remembered between launches) ----------
@@ -172,7 +174,7 @@ public sealed partial class MainWindow : Window
     private static string FolderName(string folder) =>
         Path.GetFileName(folder.TrimEnd('\\')) is { Length: > 0 } n ? n : folder;
 
-    private void ApplyFolderFilter()
+    private void ApplyFolderFilter(bool keepScroll = false)
     {
         string selected = _settings.SelectedFolder;
         var visible = selected.Length == 0 ? _scanned : _scanned.Where(i => InFolder(i, selected)).ToList();
@@ -181,7 +183,7 @@ public sealed partial class MainWindow : Window
         CountText.Text = _items.Count == 0 ? "" : $"{_items.Count:N0} 枚";
         EmptyState.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         Relayout(force: true);
-        Scroller.ChangeView(null, 0, null, true);
+        if (!keepScroll) Scroller.ChangeView(null, 0, null, true);
     }
 
     // Rebuilt each time the menu opens. Never rebuild it from an item's Click:
@@ -381,6 +383,11 @@ public sealed partial class MainWindow : Window
         root.Tapped += (_, _) =>
         {
             if (cell.Item != null) OpenViewer(cell.Item, cell);
+        };
+        root.RightTapped += (_, e) =>
+        {
+            if (cell.Item != null) ShowGalleryMenu(root, e.GetPosition(root), cell.Item);
+            e.Handled = true;
         };
         Surface.Children.Add(root);
         return cell;
