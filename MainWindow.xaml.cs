@@ -448,6 +448,9 @@ public sealed partial class MainWindow : Window
     // Thumbnails are decoded with BitmapDecoder into a SoftwareBitmapSource.
     // (BitmapImage.SetSourceAsync crashed WinUI with 0xc000027b when many decodes were
     // started and abandoned during fast wheel scrolling.)
+    // File access and decoding run on a background thread. Calling the Windows storage APIs
+    // from the UI thread made COM pump messages inside XAML's frame processing, and WinUI
+    // fail-fasted (0xc000027b) during fast scrolling.
     private async Task LoadThumbnailAsync(Cell cell, PhotoItem item, int version, double w, double h)
     {
         await _thumbGate.WaitAsync();
@@ -456,26 +459,10 @@ public sealed partial class MainWindow : Window
             if (cell.Version != version) return;
             double scale = Root.XamlRoot?.RasterizationScale ?? 1.0;
             int pxW = (int)Math.Ceiling(w * scale), pxH = (int)Math.Ceiling(h * scale);
+            bool Stale() => Volatile.Read(ref cell.Version) != version;
 
-            var file = await StorageFile.GetFileFromPathAsync(item.Path);
-            if (cell.Version != version) return;
-            SoftwareBitmap? bitmap = null;
-            try
-            {
-                using var thumb = await file.GetThumbnailAsync(ThumbnailMode.SingleItem,
-                    (uint)Math.Max(pxW, pxH), ThumbnailOptions.ResizeThumbnail);
-                if (cell.Version != version) return;
-                bitmap = await DecodeToFillAsync(thumb, pxW, pxH);
-            }
-            catch
-            {
-            }
-            if (bitmap == null)
-            {
-                using var stream = await file.OpenReadAsync();
-                if (cell.Version != version) return;
-                bitmap = await DecodeToFillAsync(stream, pxW, pxH);
-            }
+            var bitmap = await Task.Run(() => DecodeThumbnailAsync(item.Path, pxW, pxH, Stale));
+            if (bitmap == null) return;
             using (bitmap)
             {
                 if (cell.Version != version) return;
@@ -499,6 +486,33 @@ public sealed partial class MainWindow : Window
         finally
         {
             _thumbGate.Release();
+        }
+    }
+
+    /// <summary>Runs off the UI thread. Returns null if the cell was reused meanwhile or the file is unreadable.</summary>
+    private static async Task<SoftwareBitmap?> DecodeThumbnailAsync(string path, int pxW, int pxH, Func<bool> stale)
+    {
+        try
+        {
+            var file = await StorageFile.GetFileFromPathAsync(path);
+            if (stale()) return null;
+            try
+            {
+                using var thumb = await file.GetThumbnailAsync(ThumbnailMode.SingleItem,
+                    (uint)Math.Max(pxW, pxH), ThumbnailOptions.ResizeThumbnail);
+                if (stale()) return null;
+                return await DecodeToFillAsync(thumb, pxW, pxH);
+            }
+            catch
+            {
+                if (stale()) return null;
+                using var stream = await file.OpenReadAsync();
+                return await DecodeToFillAsync(stream, pxW, pxH);
+            }
+        }
+        catch
+        {
+            return null;
         }
     }
 

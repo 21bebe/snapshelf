@@ -200,8 +200,9 @@ public sealed partial class MainWindow
         _fullLoaded = full;
         try
         {
-            var file = await StorageFile.GetFileFromPathAsync(item.Path);
-            using var stream = await file.OpenReadAsync();
+            // Open the file off the UI thread (storage calls on the UI thread can re-enter XAML).
+            using var stream = await Task.Run(async () =>
+                await (await StorageFile.GetFileFromPathAsync(item.Path)).OpenReadAsync());
             if (version != _viewerVersion) return;
             var bitmap = new BitmapImage();
             if (!full)
