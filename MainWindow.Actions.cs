@@ -111,31 +111,7 @@ public sealed partial class MainWindow
     private async Task DeleteAsync(PhotoItem? item)
     {
         if (item == null) return;
-
-        if (_settings.ConfirmDelete)
-        {
-            var dontAsk = new CheckBox { Content = "次回から確認しない" };
-            var content = new StackPanel { Spacing = 8 };
-            content.Children.Add(new TextBlock { Text = $"「{item.Name}」をごみ箱に移動しますか？", TextWrapping = TextWrapping.Wrap });
-            content.Children.Add(new TextBlock { Text = "ごみ箱から元に戻せます。", Opacity = 0.7 });
-            content.Children.Add(dontAsk);
-            var dialog = new ContentDialog
-            {
-                Title = "ごみ箱に移動",
-                Content = content,
-                PrimaryButtonText = "移動",
-                CloseButtonText = "キャンセル",
-                DefaultButton = ContentDialogButton.Primary,
-                XamlRoot = Root.XamlRoot,
-                RequestedTheme = _viewerOpen ? ElementTheme.Dark : Root.ActualTheme,
-            };
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-            if (dontAsk.IsChecked == true)
-            {
-                _settings.ConfirmDelete = false;
-                _settings.Save();
-            }
-        }
+        if (!await ConfirmDeleteAsync($"「{item.Name}」をごみ箱に移動しますか？")) return;
 
         try
         {
@@ -156,6 +132,34 @@ public sealed partial class MainWindow
 
         RemoveFromView(item);
         ShowToast("ごみ箱に移動しました");
+    }
+
+    /// <summary>Asks before moving to the recycle bin, unless the user chose "don't ask again".</summary>
+    private async Task<bool> ConfirmDeleteAsync(string message)
+    {
+        if (!_settings.ConfirmDelete) return true;
+        var dontAsk = new CheckBox { Content = "次回から確認しない" };
+        var content = new StackPanel { Spacing = 8 };
+        content.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap });
+        content.Children.Add(new TextBlock { Text = "ごみ箱から元に戻せます。", Opacity = 0.7 });
+        content.Children.Add(dontAsk);
+        var dialog = new ContentDialog
+        {
+            Title = "ごみ箱に移動",
+            Content = content,
+            PrimaryButtonText = "移動",
+            CloseButtonText = "キャンセル",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = Root.XamlRoot,
+            RequestedTheme = _viewerOpen ? ElementTheme.Dark : Root.ActualTheme,
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return false;
+        if (dontAsk.IsChecked == true)
+        {
+            _settings.ConfirmDelete = false;
+            _settings.Save();
+        }
+        return true;
     }
 
     private void RemoveFromView(PhotoItem item)

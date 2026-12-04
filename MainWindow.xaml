@@ -100,7 +100,7 @@
         <ScrollViewer x:Name="Scroller" Grid.Row="2"
                       HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled"
                       VerticalScrollBarVisibility="Auto" ZoomMode="Disabled">
-            <Canvas x:Name="Surface" />
+            <Canvas x:Name="Surface" Background="Transparent" />
         </ScrollViewer>
 
         <!-- Date pill that stays at the top while scrolling -->
@@ -110,6 +110,38 @@
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                 CornerRadius="16" IsHitTestVisible="False" Opacity="0">
             <TextBlock x:Name="StickyText" FontWeight="SemiBold" />
+        </Border>
+
+        <!-- Shown while photos are selected -->
+        <Border x:Name="SelectionBar" Grid.Row="2" Margin="0,0,0,24" Padding="6"
+                HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                CornerRadius="14" Visibility="Collapsed">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+                <TextBlock x:Name="SelectionText" Margin="12,0,10,0" VerticalAlignment="Center" FontWeight="SemiBold" />
+                <Button Padding="12,7" Background="Transparent" BorderThickness="0" Click="SelCopy_Click" CornerRadius="8" ToolTipService.ToolTip="まとめてコピー (Ctrl+C)">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="14" Glyph="&#xE8C8;" />
+                        <TextBlock Text="コピー" />
+                    </StackPanel>
+                </Button>
+                <Button Padding="12,7" Background="Transparent" BorderThickness="0" Click="SelMove_Click" CornerRadius="8" ToolTipService.ToolTip="別のフォルダーに移動">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="14" Glyph="&#xE8DE;" />
+                        <TextBlock Text="移動" />
+                    </StackPanel>
+                </Button>
+                <Button Padding="12,7" Background="Transparent" BorderThickness="0" Click="SelDelete_Click" CornerRadius="8" ToolTipService.ToolTip="まとめてごみ箱に移動 (Delete)">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="14" Glyph="&#xE74D;" />
+                        <TextBlock Text="ごみ箱" />
+                    </StackPanel>
+                </Button>
+                <Button Width="36" Height="34" Padding="0" Background="Transparent" BorderThickness="0" Click="SelClear_Click" CornerRadius="8" ToolTipService.ToolTip="選択を解除 (Esc)">
+                    <FontIcon FontSize="12" Glyph="&#xE711;" />
+                </Button>
+            </StackPanel>
         </Border>
 
         <ProgressRing x:Name="LoadingRing" Grid.Row="2" Width="36" Height="36" IsActive="False" />
@@ -189,11 +221,29 @@
                         ToolTipService.ToolTip="次へ (→)">
                     <FontIcon FontSize="14" Glyph="&#xE76C;" />
                 </Button>
+
+                <!-- Bottom: image size (left) and zoom (right) -->
+                <Grid Height="64" VerticalAlignment="Bottom" IsHitTestVisible="False">
+                    <Grid.Background>
+                        <LinearGradientBrush StartPoint="0,1" EndPoint="0,0">
+                            <GradientStop Offset="0" Color="#88000000" />
+                            <GradientStop Offset="1" Color="#00000000" />
+                        </LinearGradientBrush>
+                    </Grid.Background>
+                    <Border Margin="16,0,0,14" Padding="12,5" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                            Background="#26FFFFFF" CornerRadius="14">
+                        <TextBlock x:Name="ResolutionText" FontSize="12" Foreground="#E6FFFFFF" />
+                    </Border>
+                    <Border Margin="0,0,16,14" Padding="12,5" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                            Background="#26FFFFFF" CornerRadius="14">
+                        <TextBlock x:Name="ZoomText" FontSize="12" Foreground="#E6FFFFFF" />
+                    </Border>
+                </Grid>
             </Grid>
         </Grid>
 
         <!-- Short message such as "コピーしました" -->
-        <Border x:Name="Toast" Grid.RowSpan="3" Margin="0,0,0,32" Padding="18,10"
+        <Border x:Name="Toast" Grid.RowSpan="3" Margin="0,0,0,96" Padding="18,10"
                 HorizontalAlignment="Center" VerticalAlignment="Bottom"
                 Background="#E6202024" BorderBrush="#33FFFFFF" BorderThickness="1"
                 CornerRadius="20" IsHitTestVisible="False" Opacity="0">

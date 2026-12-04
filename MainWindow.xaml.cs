@@ -20,10 +20,12 @@ public sealed partial class MainWindow : Window
     private static readonly double[] RowHeights = [150, 220, 310];
     private static readonly CultureInfo Ja = new("ja-JP");
 
-    private sealed class Cell(Border root, Image image)
+    private sealed class Cell(Border root, Image image, Border frame, Border check)
     {
         public Border Root { get; } = root;
         public Image Image { get; } = image;
+        public Border Frame { get; } = frame;  // accent outline when selected
+        public Border Check { get; } = check;  // check mark when selected
         public PhotoItem? Item;
         public int Version;
     }
@@ -85,6 +87,7 @@ public sealed partial class MainWindow : Window
 
         InitViewer();
         InitViewerMenu();
+        InitSelection();
     }
 
     // ---------- Window position (remembered between launches) ----------
@@ -149,7 +152,7 @@ public sealed partial class MainWindow : Window
 
     // ---------- Loading ----------
 
-    private async Task ReloadAsync()
+    private async Task ReloadAsync(bool keepScroll = false)
     {
         int version = ++_scanVersion;
         LoadingRing.IsActive = true;
@@ -163,7 +166,7 @@ public sealed partial class MainWindow : Window
         // A folder that was removed or is now empty falls back to "all photos".
         if (_settings.SelectedFolder.Length > 0 && !_scanned.Any(i => InFolder(i, _settings.SelectedFolder)))
             _settings.SelectedFolder = "";
-        ApplyFolderFilter();
+        ApplyFolderFilter(keepScroll);
     }
 
     // ---------- Folder switching ----------
@@ -179,6 +182,13 @@ public sealed partial class MainWindow : Window
         string selected = _settings.SelectedFolder;
         var visible = selected.Length == 0 ? _scanned : _scanned.Where(i => InFolder(i, selected)).ToList();
         _items = PhotoLibrary.Order(visible, _settings.Sort);
+        // Keep only selected photos that are still shown (paths may have changed after a rescan).
+        var shown = _items.ToDictionary(i => i.Path, StringComparer.OrdinalIgnoreCase);
+        var keep = _selected.Select(s => shown.GetValueOrDefault(s.Path)).OfType<PhotoItem>().ToList();
+        _selected.Clear();
+        _selected.UnionWith(keep);
+        if (_anchor != null) _anchor = shown.GetValueOrDefault(_anchor.Path);
+        UpdateSelectionBar();
         TitleText.Text = selected.Length == 0 ? "写真" : FolderName(selected);
         CountText.Text = _items.Count == 0 ? "" : $"{_items.Count:N0} 枚";
         EmptyState.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -255,7 +265,8 @@ public sealed partial class MainWindow : Window
         _rows = JustifiedLayout.Build(_items, Math.Max(120, width - Pad * 2), RowHeights[_settings.ThumbSize],
             Gap, HeaderHeight, groupByDay: _settings.Sort <= 1, FormatDay, out double total);
         Surface.Width = width;
-        Surface.Height = total + BottomPad;
+        // At least the visible height, so dragging a selection box works below the last row too.
+        Surface.Height = Math.Max(total + BottomPad, Scroller.ViewportHeight);
         UpdateRealized();
         UpdateSticky();
     }
@@ -314,6 +325,7 @@ public sealed partial class MainWindow : Window
                 Canvas.SetLeft(cell.Root, Pad + photos.Xs[k]);
                 Canvas.SetTop(cell.Root, photos.Top);
                 Canvas.SetZIndex(cell.Root, 0);
+                ApplySelectionVisual(cell);
                 cell.Root.Visibility = Visibility.Visible;
                 realized.Cells.Add(cell);
                 _ = LoadThumbnailAsync(cell, cell.Item, version, w, h);
@@ -362,14 +374,44 @@ public sealed partial class MainWindow : Window
             Opacity = 0,
             OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(220) },
         };
+        var frame = new Border
+        {
+            BorderThickness = new Thickness(3),
+            CornerRadius = new CornerRadius(6),
+            BorderBrush = AccentBrush,
+            Background = AccentTintBrush,
+            IsHitTestVisible = false,
+            Visibility = Visibility.Collapsed,
+        };
+        var check = new Border
+        {
+            Width = 24,
+            Height = 24,
+            Margin = new Thickness(8),
+            CornerRadius = new CornerRadius(12),
+            Background = AccentBrush,
+            BorderBrush = new SolidColorBrush(Microsoft.UI.Colors.White),
+            BorderThickness = new Thickness(1.5),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            IsHitTestVisible = false,
+            Visibility = Visibility.Collapsed,
+            Child = new FontIcon { Glyph = "", FontSize = 12, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) },
+        };
+        var content = new Grid();
+        content.Children.Add(image);
+        content.Children.Add(frame);
+        content.Children.Add(check);
         var root = new Border
         {
             CornerRadius = new CornerRadius(6),
             Background = PlaceholderBrush,
-            Child = image,
+            Child = content,
+            CanDrag = true,
             ScaleTransition = new Vector3Transition { Duration = TimeSpan.FromMilliseconds(140) },
         };
-        var cell = new Cell(root, image);
+        var cell = new Cell(root, image, frame, check);
+        root.DragStarting += (_, e) => Cell_DragStarting(cell, e);
         root.PointerEntered += (_, _) =>
         {
             Canvas.SetZIndex(root, 1);
@@ -380,13 +422,21 @@ public sealed partial class MainWindow : Window
             Canvas.SetZIndex(root, 0);
             root.Scale = Vector3.One;
         };
-        root.Tapped += (_, _) =>
-        {
-            if (cell.Item != null) OpenViewer(cell.Item, cell);
-        };
+        root.Tapped += (_, _) => Cell_Tapped(cell);
         root.RightTapped += (_, e) =>
         {
-            if (cell.Item != null) ShowGalleryMenu(root, e.GetPosition(root), cell.Item);
+            if (cell.Item is { } item)
+            {
+                if (_selected.Count > 1 && _selected.Contains(item))
+                {
+                    ShowSelectionMenu(root, e.GetPosition(root));
+                }
+                else
+                {
+                    if (!_selected.Contains(item)) ClearSelection();
+                    ShowGalleryMenu(root, e.GetPosition(root), item);
+                }
+            }
             e.Handled = true;
         };
         Surface.Children.Add(root);

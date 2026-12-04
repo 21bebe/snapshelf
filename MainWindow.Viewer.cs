@@ -19,7 +19,8 @@ public sealed partial class MainWindow
 
     private Point _lastActivePointer = new(-100, -100), _pointerInViewer = new(-100, -100);
     private PhotoItem? _viewItem;
-    private bool _viewerOpen, _animating, _fullLoaded, _panning;
+    private bool _viewerOpen, _animating, _fullLoaded, _panning, _dragged;
+    private EventHandler<object>? _zoomAnim;
     private int _viewerVersion;
     private Rect _fit;
     private double _zoom = 1, _tx, _ty;
@@ -43,7 +44,6 @@ public sealed partial class MainWindow
         ViewerStage.PointerMoved += Stage_PointerMoved;
         ViewerStage.PointerReleased += Stage_PointerReleased;
         ViewerStage.PointerCaptureLost += (_, _) => _panning = false;
-        ViewerStage.DoubleTapped += Stage_DoubleTapped;
         // Any real use of the mouse or keyboard brings the buttons back.
         Viewer.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(Viewer_PointerMoved), true);
         Viewer.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => ShowChrome()), true);
@@ -183,7 +183,8 @@ public sealed partial class MainWindow
     {
         if (_viewItem == null) return;
         ViewerName.Text = _viewItem.Name;
-        ViewerInfo.Text = $"{_viewItem.Date:yyyy年M月d日 H:mm}　·　{_viewItem.Width} × {_viewItem.Height}　·　{FormatBytes(_viewItem.Size)}";
+        ViewerInfo.Text = $"{_viewItem.Date:yyyy年M月d日 H:mm}　·　{FormatBytes(_viewItem.Size)}";
+        ResolutionText.Text = $"{_viewItem.Width} × {_viewItem.Height}";
         PrevButton.Visibility = _viewItem.Index > 0 ? Visibility.Visible : Visibility.Collapsed;
         NextButton.Visibility = _viewItem.Index < _items.Count - 1 ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -236,6 +237,7 @@ public sealed partial class MainWindow
 
     private void ResetZoom()
     {
+        StopZoomAnimation();
         _zoom = 1;
         _tx = _ty = 0;
         Canvas.SetLeft(ViewerImage, _fit.X);
@@ -250,11 +252,13 @@ public sealed partial class MainWindow
         ViewerTransform.ScaleX = ViewerTransform.ScaleY = _zoom;
         ViewerTransform.TranslateX = _tx;
         ViewerTransform.TranslateY = _ty;
+        UpdateZoomLabel();
     }
 
     private void ZoomAt(Point p, double newZoom)
     {
-        newZoom = Math.Clamp(newZoom, 1, MaxZoom);
+        StopZoomAnimation();
+        newZoom = Math.Clamp(newZoom, 1, MaxZoomNow);
         double localX = (p.X - _fit.X - _tx) / _zoom;
         double localY = (p.Y - _fit.Y - _ty) / _zoom;
         _tx = p.X - _fit.X - localX * newZoom;
@@ -266,12 +270,14 @@ public sealed partial class MainWindow
             _ = LoadViewerImageAsync(_viewItem, full: true);
     }
 
-    private void ClampPan()
+    private void ClampPan() => ClampPan(ref _tx, ref _ty, _zoom);
+
+    private void ClampPan(ref double tx, ref double ty, double zoom)
     {
         double sw = ViewerStage.ActualWidth, sh = ViewerStage.ActualHeight;
-        double dw = _fit.Width * _zoom, dh = _fit.Height * _zoom;
-        _tx = dw <= sw ? (sw - dw) / 2 - _fit.X : Math.Clamp(_tx, sw - dw - _fit.X, -_fit.X);
-        _ty = dh <= sh ? (sh - dh) / 2 - _fit.Y : Math.Clamp(_ty, sh - dh - _fit.Y, -_fit.Y);
+        double dw = _fit.Width * zoom, dh = _fit.Height * zoom;
+        tx = dw <= sw ? (sw - dw) / 2 - _fit.X : Math.Clamp(tx, sw - dw - _fit.X, -_fit.X);
+        ty = dh <= sh ? (sh - dh) / 2 - _fit.Y : Math.Clamp(ty, sh - dh - _fit.Y, -_fit.Y);
     }
 
     private void Stage_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
@@ -283,19 +289,27 @@ public sealed partial class MainWindow
         e.Handled = true;
     }
 
+    // A left press either becomes a drag (pans when zoomed in) or, if the mouse barely moved, a click (zoom toggle).
     private void Stage_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        if (_zoom <= 1.01 || _animating) return;
+        if (_animating) return;
+        var pt = e.GetCurrentPoint(ViewerStage);
+        if (!pt.Properties.IsLeftButtonPressed) return;
         _panning = ViewerStage.CapturePointer(e.Pointer);
-        _panStart = e.GetCurrentPoint(ViewerStage).Position;
+        _dragged = false;
+        _panStart = pt.Position;
         _panTx = _tx;
         _panTy = _ty;
+        StopZoomAnimation();
     }
 
     private void Stage_PointerMoved(object sender, PointerRoutedEventArgs e)
     {
         if (!_panning) return;
         var p = e.GetCurrentPoint(ViewerStage).Position;
+        if (!_dragged && Math.Abs(p.X - _panStart.X) < 4 && Math.Abs(p.Y - _panStart.Y) < 4) return;
+        _dragged = true;
+        if (_zoom <= 1.001) return;
         _tx = _panTx + (p.X - _panStart.X);
         _ty = _panTy + (p.Y - _panStart.Y);
         ClampPan();
@@ -307,13 +321,74 @@ public sealed partial class MainWindow
         if (!_panning) return;
         _panning = false;
         ViewerStage.ReleasePointerCapture(e.Pointer);
+        if (!_dragged) ToggleZoom(e.GetCurrentPoint(ViewerStage).Position);
     }
 
-    private void Stage_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+    /// <summary>Zoom used to show the photo pixel for pixel (100 %).</summary>
+    private double ActualSizeZoom()
     {
-        if (_animating) return;
-        if (_zoom > 1.01) ResetZoom();
-        else ZoomAt(e.GetPosition(ViewerStage), 2.5);
+        if (_viewItem == null || _fit.Width <= 0) return 1;
+        double scale = Root.XamlRoot?.RasterizationScale ?? 1.0;
+        return _viewItem.Width / (_fit.Width * scale);
+    }
+
+    private double MaxZoomNow => Math.Max(MaxZoom, ActualSizeZoom() * 4);
+
+    /// <summary>One click: fit → 100 % (or 2× when the photo already fits at 100 %) → fit.</summary>
+    private void ToggleZoom(Point p)
+    {
+        if (_viewItem == null) return;
+        if (_zoom > 1.01)
+        {
+            AnimateZoomTo(p, 1);
+            return;
+        }
+        double target = ActualSizeZoom();
+        if (target < 1.05) target *= 2; // already shown at 100 % → 200 %
+        AnimateZoomTo(p, target);
+    }
+
+    private void AnimateZoomTo(Point p, double target)
+    {
+        StopZoomAnimation();
+        target = Math.Clamp(target, 1, MaxZoomNow);
+        double localX = (p.X - _fit.X - _tx) / _zoom;
+        double localY = (p.Y - _fit.Y - _ty) / _zoom;
+        double endTx = p.X - _fit.X - localX * target;
+        double endTy = p.Y - _fit.Y - localY * target;
+        ClampPan(ref endTx, ref endTy, target);
+        if (target > 1.05 && !_fullLoaded && _viewItem != null)
+            _ = LoadViewerImageAsync(_viewItem, full: true);
+
+        double z0 = _zoom, x0 = _tx, y0 = _ty;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        _zoomAnim = (_, _) =>
+        {
+            double t = Math.Min(1, clock.Elapsed.TotalMilliseconds / 260);
+            double k = 1 - Math.Pow(1 - t, 3); // ease out
+            // Interpolate the scale geometrically so the motion feels even.
+            _zoom = z0 * Math.Pow(target / z0, k);
+            double f = Math.Abs(target - z0) < 1e-9 ? k : (_zoom - z0) / (target - z0);
+            _tx = x0 + (endTx - x0) * f;
+            _ty = y0 + (endTy - y0) * f;
+            ApplyTransform();
+            if (t >= 1) StopZoomAnimation();
+        };
+        CompositionTarget.Rendering += _zoomAnim;
+    }
+
+    private void StopZoomAnimation()
+    {
+        if (_zoomAnim == null) return;
+        CompositionTarget.Rendering -= _zoomAnim;
+        _zoomAnim = null;
+    }
+
+    private void UpdateZoomLabel()
+    {
+        if (_viewItem == null) return;
+        double percent = _zoom / ActualSizeZoom() * 100;
+        ZoomText.Text = $"{Math.Round(percent):0}%";
     }
 
     // ---------- Animations ----------
@@ -440,7 +515,12 @@ public sealed partial class MainWindow
 
     private void Root_KeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (!_viewerOpen || _animating) return;
+        if (!_viewerOpen)
+        {
+            Gallery_KeyDown(e);
+            return;
+        }
+        if (_animating) return;
         if (e.Key != VirtualKey.Escape) ShowChrome();
         bool ctrl = IsDown(VirtualKey.Control), alt = IsDown(VirtualKey.Menu);
         switch (e.Key)
