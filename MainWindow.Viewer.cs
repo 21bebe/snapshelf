@@ -17,6 +17,7 @@ public sealed partial class MainWindow
 {
     private const double ViewerMargin = 24, MaxZoom = 12;
 
+    private Point _lastActivePointer = new(-100, -100), _pointerInViewer = new(-100, -100);
     private PhotoItem? _viewItem;
     private bool _viewerOpen, _animating, _fullLoaded, _panning;
     private int _viewerVersion;
@@ -43,7 +44,10 @@ public sealed partial class MainWindow
         ViewerStage.PointerReleased += Stage_PointerReleased;
         ViewerStage.PointerCaptureLost += (_, _) => _panning = false;
         ViewerStage.DoubleTapped += Stage_DoubleTapped;
-        Viewer.PointerMoved += (_, _) => ShowChrome();
+        // Any real use of the mouse or keyboard brings the buttons back.
+        Viewer.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(Viewer_PointerMoved), true);
+        Viewer.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => ShowChrome()), true);
+        Viewer.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, _) => ShowChrome()), true);
         Viewer.RightTapped += (_, e) =>
         {
             CloseViewer();
@@ -52,7 +56,13 @@ public sealed partial class MainWindow
         _chromeTimer.Tick += (_, _) =>
         {
             _chromeTimer.Stop();
-            if (_viewerOpen) ViewerChrome.Opacity = 0;
+            if (!_viewerOpen) return;
+            if (IsPointerOverChromeButton()) // don't hide a button the mouse is resting on
+            {
+                _chromeTimer.Start();
+                return;
+            }
+            HideChrome();
         };
     }
 
@@ -366,8 +376,32 @@ public sealed partial class MainWindow
     {
         if (!_viewerOpen || _animating) return;
         ViewerChrome.Opacity = 1;
+        ViewerChrome.IsHitTestVisible = true;
         _chromeTimer.Stop();
         _chromeTimer.Start();
+    }
+
+    private void HideChrome()
+    {
+        ViewerChrome.Opacity = 0;
+        ViewerChrome.IsHitTestVisible = false; // invisible buttons must not be clickable (e.g. delete)
+    }
+
+    private void Viewer_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        var pos = e.GetCurrentPoint(Viewer).Position;
+        _pointerInViewer = pos;
+        // Some mice keep reporting tiny movements while resting; ignore those.
+        if (Math.Abs(pos.X - _lastActivePointer.X) < 4 && Math.Abs(pos.Y - _lastActivePointer.Y) < 4) return;
+        _lastActivePointer = pos;
+        ShowChrome();
+    }
+
+    private bool IsPointerOverChromeButton()
+    {
+        if (ViewerChrome.Opacity < 0.5) return false;
+        var pt = Viewer.TransformToVisual(null).TransformPoint(_pointerInViewer);
+        return VisualTreeHelper.FindElementsInHostCoordinates(pt, ViewerChrome).OfType<Button>().Any();
     }
 
     private void SetDarkCaption(bool dark)
@@ -407,6 +441,7 @@ public sealed partial class MainWindow
     private void Root_KeyDown(object sender, KeyRoutedEventArgs e)
     {
         if (!_viewerOpen || _animating) return;
+        if (e.Key != VirtualKey.Escape) ShowChrome();
         bool ctrl = IsDown(VirtualKey.Control), alt = IsDown(VirtualKey.Menu);
         switch (e.Key)
         {
