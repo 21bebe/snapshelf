@@ -452,7 +452,6 @@ public sealed partial class MainWindow
             e.Data.SetStorageItems(files);
             e.Data.RequestedOperation = DataPackageOperation.Copy;
             e.AllowedOperations = DataPackageOperation.Copy;
-            if (items.Count > 1) e.DragUI.SetContentFromDataPackage();
         }
         catch (Exception ex)
         {

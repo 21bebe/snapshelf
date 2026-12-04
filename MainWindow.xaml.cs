@@ -10,6 +10,7 @@ using Microsoft.UI.Windowing;
 using Snapshelf.Layout;
 using Snapshelf.Services;
 using Windows.Storage;
+using Windows.Graphics.Imaging;
 using Windows.Storage.FileProperties;
 
 namespace Snapshelf;
@@ -28,6 +29,7 @@ public sealed partial class MainWindow : Window
         public Border Check { get; } = check;  // check mark when selected
         public PhotoItem? Item;
         public int Version;
+        public SoftwareBitmapSource? Thumb; // released when the cell is recycled
     }
 
     private sealed class RealizedRow
@@ -347,7 +349,7 @@ public sealed partial class MainWindow : Window
         {
             cell.Version++;
             cell.Item = null;
-            cell.Image.Source = null;
+            ReleaseThumb(cell);
             cell.Image.Opacity = 0;
             cell.Root.Visibility = Visibility.Collapsed;
             _cellPool.Push(cell);
@@ -443,6 +445,9 @@ public sealed partial class MainWindow : Window
         return cell;
     }
 
+    // Thumbnails are decoded with BitmapDecoder into a SoftwareBitmapSource.
+    // (BitmapImage.SetSourceAsync crashed WinUI with 0xc000027b when many decodes were
+    // started and abandoned during fast wheel scrolling.)
     private async Task LoadThumbnailAsync(Cell cell, PhotoItem item, int version, double w, double h)
     {
         await _thumbGate.WaitAsync();
@@ -452,29 +457,40 @@ public sealed partial class MainWindow : Window
             double scale = Root.XamlRoot?.RasterizationScale ?? 1.0;
             int pxW = (int)Math.Ceiling(w * scale), pxH = (int)Math.Ceiling(h * scale);
 
-            var bitmap = new BitmapImage();
-            // Decode only as many pixels as the cell needs (keeps memory low).
-            if (item.Aspect > w / h) bitmap.DecodePixelHeight = pxH;
-            else bitmap.DecodePixelWidth = pxW;
-
             var file = await StorageFile.GetFileFromPathAsync(item.Path);
             if (cell.Version != version) return;
+            SoftwareBitmap? bitmap = null;
             try
             {
                 using var thumb = await file.GetThumbnailAsync(ThumbnailMode.SingleItem,
                     (uint)Math.Max(pxW, pxH), ThumbnailOptions.ResizeThumbnail);
                 if (cell.Version != version) return;
-                await bitmap.SetSourceAsync(thumb);
+                bitmap = await DecodeToFillAsync(thumb, pxW, pxH);
             }
             catch
             {
+            }
+            if (bitmap == null)
+            {
                 using var stream = await file.OpenReadAsync();
                 if (cell.Version != version) return;
-                await bitmap.SetSourceAsync(stream);
+                bitmap = await DecodeToFillAsync(stream, pxW, pxH);
             }
-            if (cell.Version != version) return;
-            cell.Image.Source = bitmap;
-            cell.Image.Opacity = 1;
+            using (bitmap)
+            {
+                if (cell.Version != version) return;
+                var source = new SoftwareBitmapSource();
+                await source.SetBitmapAsync(bitmap);
+                if (cell.Version != version)
+                {
+                    source.Dispose();
+                    return;
+                }
+                ReleaseThumb(cell);
+                cell.Thumb = source;
+                cell.Image.Source = source;
+                cell.Image.Opacity = 1;
+            }
         }
         catch
         {
@@ -484,6 +500,32 @@ public sealed partial class MainWindow : Window
         {
             _thumbGate.Release();
         }
+    }
+
+    /// <summary>Decodes just big enough to cover w × h pixels (never enlarges).</summary>
+    private static async Task<SoftwareBitmap> DecodeToFillAsync(Windows.Storage.Streams.IRandomAccessStream stream, int w, int h)
+    {
+        var decoder = await BitmapDecoder.CreateAsync(stream);
+        double srcW = decoder.OrientedPixelWidth, srcH = decoder.OrientedPixelHeight;
+        double s = Math.Min(1.0, Math.Max(w / srcW, h / srcH));
+        // The transform scales before the EXIF rotation, so swap the sides for rotated photos.
+        bool swapped = decoder.OrientedPixelWidth != decoder.PixelWidth;
+        uint outW = (uint)Math.Max(1, Math.Round(srcW * s)), outH = (uint)Math.Max(1, Math.Round(srcH * s));
+        var transform = new BitmapTransform
+        {
+            ScaledWidth = swapped ? outH : outW,
+            ScaledHeight = swapped ? outW : outH,
+            InterpolationMode = BitmapInterpolationMode.Fant,
+        };
+        return await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
+            transform, ExifOrientationMode.RespectExifOrientation, ColorManagementMode.DoNotColorManage);
+    }
+
+    private void ReleaseThumb(Cell cell)
+    {
+        cell.Image.Source = null;
+        if (cell.Thumb is { } old && !ReferenceEquals(FlyImage.Source, old)) old.Dispose();
+        cell.Thumb = null;
     }
 
     private void UpdateSticky()
