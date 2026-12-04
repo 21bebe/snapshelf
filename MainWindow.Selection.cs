@@ -15,7 +15,8 @@ using Windows.UI;
 namespace Snapshelf;
 
 /// <summary>
-/// Selecting several photos (drag a box from empty space, Ctrl/Shift + click, Ctrl+A)
+/// Selecting several photos (drag a box from empty space, Ctrl/Shift + click, Ctrl+A,
+/// or select mode, where a box can start on a photo too)
 /// and doing things with them: copy, move, delete, drag out.
 /// </summary>
 public sealed partial class MainWindow
@@ -27,7 +28,12 @@ public sealed partial class MainWindow
     private readonly HashSet<PhotoItem> _selected = new();
     private PhotoItem? _anchor; // start point for Shift + click
 
+    private static readonly Brush HollowCheckBrush = new SolidColorBrush(Color.FromArgb(0x59, 0, 0, 0));
+
+    private bool _selectMode;
     private bool _boxSelecting, _boxMoved;
+    private UIElement? _boxCapture;
+    private PhotoItem? _pressItem; // photo under the pointer when a select-mode press started
     private Point _boxStart, _pointerInScroller;
     private HashSet<PhotoItem> _boxBase = new();
     private Rectangle? _box;
@@ -36,10 +42,14 @@ public sealed partial class MainWindow
 
     private void InitSelection()
     {
-        Surface.PointerPressed += Surface_PointerPressed;
-        Surface.PointerMoved += Surface_PointerMoved;
-        Surface.PointerReleased += (_, e) => EndBoxSelect(e.Pointer);
-        Surface.PointerCaptureLost += (_, _) => EndBoxSelect(null);
+        // The box can start in the gallery or in the empty part of the header above it.
+        foreach (var el in new UIElement[] { Surface, HeaderBar })
+        {
+            el.PointerPressed += BoxArea_PointerPressed;
+            el.PointerMoved += BoxArea_PointerMoved;
+            el.PointerReleased += (_, e) => EndBoxSelect(e.Pointer);
+            el.PointerCaptureLost += (_, _) => EndBoxSelect(null);
+        }
         _autoScrollTimer.Tick += (_, _) => AutoScroll();
     }
 
@@ -47,7 +57,13 @@ public sealed partial class MainWindow
 
     private void Cell_Tapped(Cell cell)
     {
-        if (cell.Item is not { } item) return;
+        // In select mode clicks are handled by the box logic (a press there may become a box).
+        if (_selectMode || cell.Item is not { } item) return;
+        ClickItem(item, cell);
+    }
+
+    private void ClickItem(PhotoItem item, Cell? cell)
+    {
         bool ctrl = IsDown(VirtualKey.Control), shift = IsDown(VirtualKey.Shift);
 
         if (shift && _anchor != null)
@@ -61,7 +77,7 @@ public sealed partial class MainWindow
                 return;
             }
         }
-        if (ctrl || shift || _selected.Count > 0)
+        if (ctrl || shift || _selected.Count > 0 || _selectMode)
         {
             if (!_selected.Remove(item)) _selected.Add(item);
             _anchor = item;
@@ -74,6 +90,17 @@ public sealed partial class MainWindow
     private void SelectAll()
     {
         _selected.UnionWith(_items);
+        SelectionChanged();
+    }
+
+    private void SelectMode_Click(object sender, RoutedEventArgs e) => SetSelectMode(SelectModeButton.IsChecked == true);
+
+    private void SetSelectMode(bool on)
+    {
+        _selectMode = on;
+        SelectModeButton.IsChecked = on;
+        if (!on) _selected.Clear();
+        _anchor = null;
         SelectionChanged();
     }
 
@@ -100,37 +127,60 @@ public sealed partial class MainWindow
         bool on = cell.Item != null && _selected.Contains(cell.Item);
         var v = on ? Visibility.Visible : Visibility.Collapsed;
         if (cell.Frame.Visibility != v) cell.Frame.Visibility = v;
-        if (cell.Check.Visibility != v) cell.Check.Visibility = v;
+        // In select mode every photo shows a circle; selected ones are filled with a check.
+        var cv = on || _selectMode ? Visibility.Visible : Visibility.Collapsed;
+        if (cell.Check.Visibility != cv) cell.Check.Visibility = cv;
+        cell.Check.Background = on ? AccentBrush : HollowCheckBrush;
+        cell.Check.Child.Visibility = v;
+        // In select mode a press on a photo starts a box instead of dragging the photo out.
+        if (cell.Root.CanDrag == _selectMode) cell.Root.CanDrag = !_selectMode;
     }
 
     private void UpdateSelectionBar()
     {
-        SelectionBar.Visibility = _selected.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        SelectionText.Text = $"{_selected.Count:N0} 枚を選択中";
+        SelectionBar.Visibility = _selected.Count > 0 || _selectMode ? Visibility.Visible : Visibility.Collapsed;
+        SelectionText.Text = _selected.Count > 0 || !_selectMode ? $"{_selected.Count:N0} 枚を選択中" : "写真を選んでください";
+        SelCopyButton.IsEnabled = SelMoveButton.IsEnabled = SelDeleteButton.IsEnabled = _selected.Count > 0;
     }
 
     // ---------- Box (rubber band) selection ----------
 
-    private void Surface_PointerPressed(object sender, PointerRoutedEventArgs e)
+    private void BoxArea_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        // Only when starting on empty space, not on a photo.
-        if (!ReferenceEquals(e.OriginalSource, Surface)) return;
-        var point = e.GetCurrentPoint(Surface);
+        if (_boxSelecting || sender is not UIElement area) return;
+        var point = e.GetCurrentPoint(Surface); // gallery coordinates, even when pressed in the header
         if (!point.Properties.IsLeftButtonPressed) return;
 
-        bool add = IsDown(VirtualKey.Control) || IsDown(VirtualKey.Shift);
+        // Normally only from empty space; in select mode also on top of a photo.
+        bool onEmpty = ReferenceEquals(e.OriginalSource, area) || area == HeaderBar && e.OriginalSource is TextBlock;
+        _pressItem = null;
+        if (!onEmpty)
+        {
+            if (!_selectMode || area != Surface) return;
+            _pressItem = ItemsInRect(new Rect(point.Position, point.Position)).FirstOrDefault();
+            if (_pressItem == null) return;
+        }
+
+        bool add = _selectMode || IsDown(VirtualKey.Control) || IsDown(VirtualKey.Shift);
         if (!add) ClearSelection();
         _boxBase = new HashSet<PhotoItem>(_selected);
         _boxStart = point.Position;
         _pointerInScroller = e.GetCurrentPoint(Scroller).Position;
         _boxSelecting = true;
         _boxMoved = false;
-        Surface.CapturePointer(e.Pointer);
+        _boxCapture = area;
+        area.CapturePointer(e.Pointer);
+        if (_pressItem != null && FindCell(_pressItem) is { } pressed)
+        {
+            // The pointer now belongs to the gallery, so the photo never hears that it left: undo its hover look.
+            pressed.Root.Scale = System.Numerics.Vector3.One;
+            Canvas.SetZIndex(pressed.Root, 0);
+        }
         _autoScrollTimer.Start();
         e.Handled = true;
     }
 
-    private void Surface_PointerMoved(object sender, PointerRoutedEventArgs e)
+    private void BoxArea_PointerMoved(object sender, PointerRoutedEventArgs e)
     {
         if (!_boxSelecting) return;
         _pointerInScroller = e.GetCurrentPoint(Scroller).Position;
@@ -205,9 +255,18 @@ public sealed partial class MainWindow
         if (!_boxSelecting) return;
         _boxSelecting = false;
         _autoScrollTimer.Stop();
-        if (pointer != null) Surface.ReleasePointerCapture(pointer);
+        if (pointer != null) _boxCapture?.ReleasePointerCapture(pointer);
+        _boxCapture = null;
         if (_box != null) _box.Visibility = Visibility.Collapsed;
-        _anchor = null;
+        var clicked = _pressItem;
+        _pressItem = null;
+        // A select-mode press on a photo that did not move is a click: toggle it (Shift = range).
+        if (!_boxMoved && clicked != null && pointer != null)
+        {
+            ClickItem(clicked, FindCell(clicked));
+            return;
+        }
+        if (_boxMoved) _anchor = null;
     }
 
     // ---------- Keys in the gallery ----------
@@ -217,8 +276,9 @@ public sealed partial class MainWindow
         bool ctrl = IsDown(VirtualKey.Control);
         switch (e.Key)
         {
-            case VirtualKey.Escape when _selected.Count > 0:
-                ClearSelection();
+            case VirtualKey.Escape when _selected.Count > 0 || _selectMode:
+                if (_selectMode) SetSelectMode(false);
+                else ClearSelection();
                 e.Handled = true;
                 break;
             case VirtualKey.A when ctrl:
@@ -241,7 +301,11 @@ public sealed partial class MainWindow
     private void SelCopy_Click(object sender, RoutedEventArgs e) => CopyFiles(SelectedInOrder());
     private void SelMove_Click(object sender, RoutedEventArgs e) => _ = MoveAsync(SelectedInOrder());
     private void SelDelete_Click(object sender, RoutedEventArgs e) => _ = DeleteManyAsync(SelectedInOrder());
-    private void SelClear_Click(object sender, RoutedEventArgs e) => ClearSelection();
+    private void SelClear_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectMode) SetSelectMode(false);
+        else ClearSelection();
+    }
 
     private void ShowSelectionMenu(FrameworkElement target, Point position)
     {
