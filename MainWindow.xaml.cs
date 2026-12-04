@@ -90,6 +90,7 @@ public sealed partial class MainWindow : Window
         InitViewer();
         InitViewerMenu();
         InitSelection();
+        InitPane();
     }
 
     // ---------- Window position (remembered between launches) ----------
@@ -196,6 +197,7 @@ public sealed partial class MainWindow : Window
         EmptyState.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         Relayout(force: true);
         if (!keepScroll) Scroller.ChangeView(null, 0, null, true);
+        RenderPaneLater();
     }
 
     // Rebuilt each time the menu opens. Never rebuild it from an item's Click:
@@ -660,67 +662,6 @@ public sealed partial class MainWindow : Window
 
     // ---------- Folders ----------
 
-    private void FolderFlyout_Opening(object? sender, object e) => RenderFolderList();
-
-    private void RenderFolderList()
-    {
-        FolderList.Children.Clear();
-        if (_settings.Folders.Count == 0)
-        {
-            FolderList.Children.Add(new TextBlock
-            {
-                Text = "フォルダーがありません",
-                Opacity = 0.6,
-            });
-        }
-        foreach (var folder in _settings.Folders.ToList())
-        {
-            var grid = new Grid
-            {
-                Padding = new Thickness(10, 6, 4, 6),
-                CornerRadius = new CornerRadius(6),
-                Background = PlaceholderBrush,
-                ColumnSpacing = 10,
-            };
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var icon = new FontIcon { Glyph = "", FontSize = 16, VerticalAlignment = VerticalAlignment.Center };
-            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            text.Children.Add(new TextBlock { Text = Path.GetFileName(folder.TrimEnd('\\')) is { Length: > 0 } n ? n : folder, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-            text.Children.Add(new TextBlock
-            {
-                Text = folder,
-                FontSize = 12,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                Opacity = 0.7,
-            });
-            var remove = new Button
-            {
-                Content = new FontIcon { Glyph = "", FontSize = 12 },
-                Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
-                BorderThickness = new Thickness(0),
-                Padding = new Thickness(8),
-            };
-            ToolTipService.SetToolTip(remove, "一覧から外す（ファイルは消えません）");
-            remove.Click += async (_, _) =>
-            {
-                _settings.Folders.Remove(folder);
-                _settings.Save();
-                RenderFolderList();
-                await ReloadAsync();
-            };
-
-            Grid.SetColumn(text, 1);
-            Grid.SetColumn(remove, 2);
-            grid.Children.Add(icon);
-            grid.Children.Add(text);
-            grid.Children.Add(remove);
-            FolderList.Children.Add(grid);
-        }
-    }
-
     private async void AddFolder_Click(object sender, RoutedEventArgs e)
     {
         var picker = new Windows.Storage.Pickers.FolderPicker();
@@ -732,7 +673,6 @@ public sealed partial class MainWindow : Window
         _settings.Folders.Add(folder.Path);
         _settings.SelectedFolder = folder.Path; // show the folder that was just added
         _settings.Save();
-        RenderFolderList();
         await ReloadAsync();
     }
 }

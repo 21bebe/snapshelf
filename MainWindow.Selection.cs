@@ -50,6 +50,13 @@ public sealed partial class MainWindow
             el.PointerReleased += (_, e) => EndBoxSelect(e.Pointer);
             el.PointerCaptureLost += (_, _) => EndBoxSelect(null);
         }
+        // While dragging a box, the wheel scrolls the gallery and the box follows.
+        foreach (var el in new UIElement[] { Surface, HeaderBar })
+            el.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(BoxArea_PointerWheelChanged), true);
+        Scroller.ViewChanged += (_, _) =>
+        {
+            if (_boxSelecting) UpdateBox();
+        };
         _autoScrollTimer.Tick += (_, _) => AutoScroll();
     }
 
@@ -177,6 +184,16 @@ public sealed partial class MainWindow
             Canvas.SetZIndex(pressed.Root, 0);
         }
         _autoScrollTimer.Start();
+        e.Handled = true;
+    }
+
+    private void BoxArea_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_boxSelecting) return;
+        var pt = e.GetCurrentPoint(Scroller);
+        _pointerInScroller = pt.Position;
+        double target = Math.Clamp(Scroller.VerticalOffset - pt.Properties.MouseWheelDelta * 1.2, 0, Scroller.ScrollableHeight);
+        Scroller.ChangeView(null, target, null, true);
         e.Handled = true;
     }
 

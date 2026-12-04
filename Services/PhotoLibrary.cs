@@ -28,6 +28,9 @@ public sealed class AppSettings
     /// <summary>今表示しているフォルダー。空なら全部。</summary>
     public string SelectedFolder { get; set; } = "";
 
+    /// <summary>左のフォルダー一覧を開いているか</summary>
+    public bool PaneOpen { get; set; }
+
     /// <summary>ごみ箱に移動する前に確認するか</summary>
     public bool ConfirmDelete { get; set; } = true;
 

@@ -19,8 +19,49 @@
             </StackPanel>
         </Grid>
 
+        <!-- Folder pane on the left; the page slides right to reveal it -->
+        <Grid x:Name="FolderPane" Grid.Row="1" Grid.RowSpan="2" Width="280" HorizontalAlignment="Left"
+              Padding="12,8,4,16" Visibility="Collapsed"
+              Background="{ThemeResource LayerFillColorDefaultBrush}"
+              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,1,0" CornerRadius="0,8,0,0">
+            <Grid.RenderTransform>
+                <TranslateTransform x:Name="PaneTransform" />
+            </Grid.RenderTransform>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <TextBlock Margin="10,10,0,10" FontSize="18" FontWeight="SemiBold" Text="フォルダー" />
+            <ScrollViewer Grid.Row="1" Padding="0,0,8,0">
+                <StackPanel x:Name="PaneList" Spacing="2" />
+            </ScrollViewer>
+            <Button Grid.Row="2" Margin="0,12,8,0" HorizontalAlignment="Stretch" Click="AddFolder_Click"
+                    Style="{StaticResource AccentButtonStyle}">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon FontSize="14" Glyph="&#xE710;" />
+                    <TextBlock Text="フォルダーを追加" />
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <Grid x:Name="ShiftArea" Grid.Row="1" Grid.RowSpan="2">
+            <Grid.RenderTransform>
+                <TranslateTransform x:Name="ShiftTransform" />
+            </Grid.RenderTransform>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
         <!-- Page header -->
-        <Grid x:Name="HeaderBar" Grid.Row="1" Padding="28,4,28,12" Background="Transparent">
+        <Grid x:Name="HeaderBar" Grid.Row="0" Padding="20,4,28,12" Background="Transparent">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+            <Button x:Name="PaneButton" Width="40" Height="40" Padding="0" VerticalAlignment="Center"
+                    Background="Transparent" BorderThickness="0" CornerRadius="8" Click="PaneButton_Click"
+                    ToolTipService.ToolTip="フォルダー一覧を開く・閉じる">
+                <FontIcon FontSize="18" Glyph="&#xE8B7;" />
+            </Button>
             <StackPanel Spacing="0">
                 <Button Margin="-10,0,0,0" Padding="10,0,10,2" Background="Transparent" BorderThickness="0"
                         CornerRadius="8" ToolTipService.ToolTip="表示するフォルダーを切り替え">
@@ -33,6 +74,7 @@
                     </Button.Flyout>
                 </Button>
                 <TextBlock x:Name="CountText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
             </StackPanel>
             <StackPanel HorizontalAlignment="Right" VerticalAlignment="Center" Orientation="Horizontal" Spacing="10">
                 <ToggleButton x:Name="SelectModeButton" Padding="12,7" CornerRadius="8" Click="SelectMode_Click"
@@ -79,39 +121,18 @@
                                       Click="Size_Click" Content="大" CornerRadius="5" Tag="2" ToolTipService.ToolTip="大きく表示" />
                     </StackPanel>
                 </Border>
-                <Button Padding="14,7" CornerRadius="8">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <FontIcon FontSize="14" Glyph="&#xE8B7;" />
-                        <TextBlock Text="フォルダー" />
-                    </StackPanel>
-                    <Button.Flyout>
-                        <Flyout x:Name="FolderFlyout" Opening="FolderFlyout_Opening" Placement="BottomEdgeAlignedRight">
-                            <StackPanel Width="420" Spacing="12">
-                                <TextBlock FontSize="16" FontWeight="SemiBold" Text="表示するフォルダー" />
-                                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="サブフォルダーの中の写真も表示されます。" TextWrapping="Wrap" />
-                                <StackPanel x:Name="FolderList" Spacing="4" />
-                                <Button HorizontalAlignment="Stretch" Click="AddFolder_Click" Style="{StaticResource AccentButtonStyle}">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <FontIcon FontSize="14" Glyph="&#xE710;" />
-                                        <TextBlock Text="フォルダーを追加" />
-                                    </StackPanel>
-                                </Button>
-                            </StackPanel>
-                        </Flyout>
-                    </Button.Flyout>
-                </Button>
             </StackPanel>
         </Grid>
 
         <!-- Gallery -->
-        <ScrollViewer x:Name="Scroller" Grid.Row="2"
+        <ScrollViewer x:Name="Scroller" Grid.Row="1"
                       HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled"
                       VerticalScrollBarVisibility="Auto" ZoomMode="Disabled">
             <Canvas x:Name="Surface" Background="Transparent" />
         </ScrollViewer>
 
         <!-- Date pill that stays at the top while scrolling -->
-        <Border x:Name="StickyHeader" Grid.Row="2" Margin="20,10,0,0" Padding="14,6"
+        <Border x:Name="StickyHeader" Grid.Row="1" Margin="20,10,0,0" Padding="14,6"
                 HorizontalAlignment="Left" VerticalAlignment="Top"
                 Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
@@ -120,7 +141,7 @@
         </Border>
 
         <!-- Shown while photos are selected -->
-        <Border x:Name="SelectionBar" Grid.Row="2" Margin="0,0,0,24" Padding="6"
+        <Border x:Name="SelectionBar" Grid.Row="1" Margin="0,0,0,24" Padding="6"
                 HorizontalAlignment="Center" VerticalAlignment="Bottom"
                 Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
@@ -151,14 +172,16 @@
             </StackPanel>
         </Border>
 
-        <ProgressRing x:Name="LoadingRing" Grid.Row="2" Width="36" Height="36" IsActive="False" />
+        <ProgressRing x:Name="LoadingRing" Grid.Row="1" Width="36" Height="36" IsActive="False" />
 
-        <StackPanel x:Name="EmptyState" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center"
+        <StackPanel x:Name="EmptyState" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center"
                     Spacing="10" Visibility="Collapsed">
             <FontIcon HorizontalAlignment="Center" FontSize="44" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Glyph="&#xEB9F;" />
             <TextBlock HorizontalAlignment="Center" FontSize="18" FontWeight="SemiBold" Text="写真が見つかりません" />
             <TextBlock HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="右上の「フォルダー」から、写真のあるフォルダーを追加してください。" />
         </StackPanel>
+
+        </Grid>
 
         <!-- Single photo viewer -->
         <Grid x:Name="Viewer" Grid.RowSpan="3" RequestedTheme="Dark" Visibility="Collapsed">
